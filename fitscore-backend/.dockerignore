@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.pw_profile
+__pycache__
+*.pyc
+local-tests
+server.out.log

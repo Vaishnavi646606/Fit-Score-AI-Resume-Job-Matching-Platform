@@ -1,7 +1,10 @@
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from embedding_service import calculate_semantic_similarity
+from embedding_service import (
+    calculate_semantic_similarity,
+    calculate_semantic_similarity_local,
+)
 from parser import (
     extract_skills,
     extract_experience_years,
@@ -10,10 +13,22 @@ from parser import (
 )
 
 
-def calculate_score(resume_text: str, jd_text: str) -> dict:
+def _say(verbose: bool, message: str):
+    if verbose:
+        print(message)
 
-    print(f"\n📋 ANALYZING RESUME (length: {len(resume_text)} chars)")
-    print(f"📋 JOB DESCRIPTION (length: {len(jd_text)} chars)")
+
+def calculate_score(resume_text: str, jd_text: str, use_embeddings: bool = True, verbose: bool = True) -> dict:
+    """FitScore for one resume and one job text.
+
+    use_embeddings=False keeps the whole calculation on this machine, so
+    ranking many jobs does not wait for a network call per job.
+    """
+
+    say = lambda message: _say(verbose, message)
+
+    say(f"\n📋 ANALYZING RESUME (length: {len(resume_text)} chars)")
+    say(f"📋 JOB DESCRIPTION (length: {len(jd_text)} chars)")
 
     # --------------------------------------------------
     # 1. EXTRACT SKILLS & KEYWORDS
@@ -30,8 +45,8 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
     resume_keywords = extract_keywords(resume_text)
     jd_keywords = extract_keywords(jd_text)
 
-    print(f"✅ Resume skills extracted: {sorted(resume_skills)}")
-    print(f"✅ JD skills required: {sorted(jd_skills)}")
+    say(f"✅ Resume skills extracted: {sorted(resume_skills)}")
+    say(f"✅ JD skills required: {sorted(jd_skills)}")
 
     # --------------------------------------------------
     # 2. EXACT SKILL MATCHING
@@ -39,7 +54,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
 
     exact_matched = resume_skills & jd_skills
 
-    print(f"🎯 Exact matched skills: {sorted(exact_matched)}")
+    say(f"🎯 Exact matched skills: {sorted(exact_matched)}")
 
     # --------------------------------------------------
     # 3. RELATED SKILLS
@@ -87,7 +102,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
                 "related_resume_skills": matched_related
             })
 
-    print(f"🔗 Related skills: {related_skills}")
+    say(f"🔗 Related skills: {related_skills}")
 
     # --------------------------------------------------
     # 4. MISSING SKILLS
@@ -105,7 +120,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
         jd_skills - exact_matched
     )
 
-    print(f"❌ Truly missing skills: {missing_skills}")
+    say(f"❌ Truly missing skills: {missing_skills}")
 
     # --------------------------------------------------
     # 5. SKILLS SCORE
@@ -130,7 +145,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
         100
     )
 
-    print(f"📈 Skills match: {skills_score}%")
+    say(f"📈 Skills match: {skills_score}%")
 
     # --------------------------------------------------
     # 6. TF-IDF
@@ -164,7 +179,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
             f"⚠️ TF-IDF calculation failed: {e}"
         )
 
-    print(f"📈 TF-IDF similarity: {tfidf_score}%")
+    say(f"📈 TF-IDF similarity: {tfidf_score}%")
 
     # --------------------------------------------------
     # 7. SEMANTIC SIMILARITY
@@ -172,20 +187,32 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
 
     try:
 
-        semantic_score = calculate_semantic_similarity(
+        if use_embeddings:
+
+            semantic_score = calculate_semantic_similarity(
+                resume_text,
+                jd_text
+            )
+
+        else:
+
+            semantic_score = calculate_semantic_similarity_local(
+                resume_text,
+                jd_text
+            )
+
+    except Exception as e:
+
+        semantic_score = calculate_semantic_similarity_local(
             resume_text,
             jd_text
         )
 
-    except Exception as e:
-
-        semantic_score = 0
-
-        print(
-            f"⚠️ Semantic similarity failed: {e}"
+        say(
+            f"⚠️ Semantic similarity fell back to local: {e}"
         )
 
-    print(
+    say(
         f"🧠 Semantic similarity: {semantic_score}%"
     )
 
@@ -202,7 +229,7 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
         98
     )
 
-    print(
+    say(
         f"🏆 FINAL FITSCORE: {final_score}/100"
     )
 
@@ -259,12 +286,12 @@ def calculate_score(resume_text: str, jd_text: str) -> dict:
         else 60
     )
 
-    print(
+    say(
         f"👤 Resume experience: {resume_exp} years, "
         f"JD requires: {jd_exp} years"
     )
 
-    print(
+    say(
         f"📚 Education match: {edu_match}%, "
         f"Experience match: {exp_match}%"
     )

@@ -25,7 +25,7 @@
 }
 .back:hover { color: var(--accent); }
 
-.title { font-size: 34px; font-weight: 800; letter-spacing: -1px; }
+.title { font-size: 30px; font-weight: 700; letter-spacing: -0.025em; }
 .fileLine { font-size: 13px; color: var(--text3); margin-top: 4px; }
 .topActions { display: flex; gap: 12px; flex-wrap: wrap; }
 
@@ -93,9 +93,9 @@
 }
 
 .scoreLabel {
-  font-family: 'Syne', sans-serif;
-  font-weight: 800;
-  font-size: 13px;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: 12px;
   letter-spacing: 1px;
   text-transform: uppercase;
 }
@@ -119,7 +119,7 @@
 .radarCard { display: flex; flex-direction: column; }
 
 .cardTitle {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-weight: 700;
   font-size: 15px;
   margin-bottom: 16px;
@@ -171,7 +171,7 @@
   border-bottom: 1px solid var(--border);
 }
 .suggestion:last-child { border-bottom: none; padding-bottom: 0; }
-.suggNum { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 11px; color: var(--accent); letter-spacing: 1px; flex-shrink: 0; margin-top: 2px; }
+.suggNum { font-family: var(--font-heading); font-weight: 700; font-size: 11px; color: var(--accent); letter-spacing: 1px; flex-shrink: 0; margin-top: 2px; }
 .suggText { font-size: 14px; color: var(--text2); line-height: 1.55; }
 
 /* ===== JOB RECOMMENDATIONS ===== */
@@ -219,8 +219,8 @@
 .jobRow:last-child { border-bottom: none; padding-bottom: 0; }
 
 .jobScore {
-  font-family: 'Syne', sans-serif;
-  font-weight: 800;
+  font-family: var(--font-heading);
+  font-weight: 700;
   font-size: 22px;
   width: 56px;
   flex-shrink: 0;
@@ -230,7 +230,7 @@
 .jobInfo { flex: 1; }
 
 .jobTitle {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-weight: 700;
   font-size: 15px;
   margin-bottom: 3px;
@@ -261,7 +261,7 @@
   cursor: pointer;
   transition: all 0.2s;
   white-space: nowrap;
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
 }
 .applyBtn:hover { border-color: var(--accent); color: var(--accent); }
 
@@ -290,8 +290,8 @@
 .lockIcon { font-size: 36px; margin-bottom: 12px; }
 
 .lockTitle {
-  font-family: 'Syne', sans-serif;
-  font-weight: 800;
+  font-family: var(--font-heading);
+  font-weight: 700;
   font-size: 20px;
   margin-bottom: 10px;
 }

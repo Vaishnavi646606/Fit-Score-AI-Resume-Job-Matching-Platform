@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer } from 'recharts'
 import Navbar from '../components/Navbar'
 import styles from './Results.module.css'
@@ -64,29 +64,24 @@ function UsageBar() {
 }
 
 export default function Results() {
-  const navigate = useNavigate()
-  const [r, setR] = useState(null)
-  const [user] = useState(() => JSON.parse(localStorage.getItem('fituser') || '{}'))
-
-  useEffect(() => {
+  const [r] = useState(() => {
     const data = sessionStorage.getItem('fitresult')
-    if (!data) navigate('/upload')
-    else {
-      setR(JSON.parse(data))
+    if (!data) return null
+    try {
+      return JSON.parse(data)
+    } catch {
+      return null
     }
-  }, [])
+  })
 
-  if (!r) return null
+  if (!r) return <Navigate to="/upload" replace />
 
-  // Debug: log full analysis payload for runtime inspection
-  console.log('ANALYSIS RESPONSE (Results):', r)
+  const scoreNum = Number.isFinite(Number(r.score)) ? Math.round(Number(r.score)) : 0
+  const label = scoreNum >= 80 ? 'Strong Match' : scoreNum >= 60 ? 'Good Match' : 'Needs Work'
+  const labelColor = scoreNum >= 80 ? 'var(--accent3)' : scoreNum >= 60 ? 'var(--accent)' : 'var(--accent2)'
 
-  const label = r.score >= 80 ? 'Strong Match' : r.score >= 60 ? 'Good Match' : 'Needs Work'
-  const labelColor = r.score >= 80 ? 'var(--accent3)' : r.score >= 60 ? 'var(--accent)' : 'var(--accent2)'
-  const isPaid = true
-
- 
   const rankedJobs = r.ranked_jobs || r.jobs || []
+  const suggestions = Array.isArray(r.suggestions) ? r.suggestions : []
 
   const radarData = Array.isArray(r.radarData) && r.radarData.length > 0
     ? r.radarData
@@ -94,8 +89,8 @@ export default function Results() {
         { subject: 'Skills', A: r.skillsScore ?? r.skills_match ?? 0 },
         { subject: 'Experience', A: r.experienceScore ?? r.experience_match ?? 0 },
         { subject: 'Education', A: r.educationScore ?? r.education_match ?? 0 },
-        { subject: 'Keywords', A: Math.round(r.score * 0.95) },
-        { subject: 'ATS', A: Math.round(r.score * 0.88) },
+        { subject: 'Keywords', A: Math.round(scoreNum * 0.95) },
+        { subject: 'ATS', A: Math.round(scoreNum * 0.88) },
       ]
 
   return (
@@ -119,7 +114,7 @@ export default function Results() {
         <div className={styles.scoreRow}>
           <div className={`card ${styles.scoreCard}`}>
             <div className={styles.scoreLabel} style={{ color: labelColor }}>{label}</div>
-            <ScoreRing score={r.score} />
+            <ScoreRing score={scoreNum} />
             <div className={styles.scoreSub}>Match against job description</div>
             <div className={styles.breakdowns}>
               <Bar label="Skills" value={r.skillsScore ?? r.skills_match ?? 0} color="var(--accent)" />
@@ -166,14 +161,22 @@ export default function Results() {
 
         <div className={`card ${styles.suggestCard}`}>
           <h3 className={styles.cardTitle}>💡 Personalized Suggestions</h3>
-          <div className={styles.suggestions}>
-            {r.suggestions.map((s, i) => (
-              <div key={i} className={styles.suggestion}>
-                <div className={styles.suggNum}>{String(i+1).padStart(2,'0')}</div>
-                <div className={styles.suggText}>{s}</div>
-              </div>
-            ))}
-          </div>
+          {suggestions.length > 0 ? (
+            <div className={styles.suggestions}>
+              {suggestions.map((s, i) => (
+                <div key={i} className={styles.suggestion}>
+                  <div className={styles.suggNum}>{String(i+1).padStart(2,'0')}</div>
+                  <div className={styles.suggText}>
+                    {typeof s === 'string' ? s : (s?.text || s?.suggestion || JSON.stringify(s))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p style={{ color: 'var(--text3)', fontSize: 14, margin: 0 }}>
+              No suggestions were returned for this analysis.
+            </p>
+          )}
         </div>
 
                 {/* ===== AI EXPLANATION ===== */}
@@ -359,25 +362,21 @@ export default function Results() {
                 marginTop: 8,
                 fontSize: 11
               }}>
-                <span>
-                  Skills: {job.score_breakdown.skills_match}%
-                </span>
-
-                <span>
-                  Semantic: {job.score_breakdown.semantic_similarity}%
-                </span>
-
-                <span>
-                  TF-IDF: {job.score_breakdown.tfidf_similarity}%
-                </span>
-
-                <span>
-                  Experience: {job.score_breakdown.experience_match}%
-                </span>
-
-                <span>
-                  Education: {job.score_breakdown.education_match}%
-                </span>
+                {typeof job.score_breakdown.skills_match === 'number' && (
+                  <span>Skills: {Math.round(job.score_breakdown.skills_match)}%</span>
+                )}
+                {typeof job.score_breakdown.semantic_similarity === 'number' && (
+                  <span>Semantic: {Math.round(job.score_breakdown.semantic_similarity)}%</span>
+                )}
+                {typeof job.score_breakdown.tfidf_similarity === 'number' && (
+                  <span>TF-IDF: {Math.round(job.score_breakdown.tfidf_similarity)}%</span>
+                )}
+                {typeof job.score_breakdown.experience_match === 'number' && (
+                  <span>Experience: {Math.round(job.score_breakdown.experience_match)}%</span>
+                )}
+                {typeof job.score_breakdown.education_match === 'number' && (
+                  <span>Education: {Math.round(job.score_breakdown.education_match)}%</span>
+                )}
               </div>
             )}
 

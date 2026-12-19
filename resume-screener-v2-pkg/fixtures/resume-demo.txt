@@ -1,0 +1,37 @@
+Demo Candidate
+Cybersecurity | VAPT | Web Application Security | Network Security
+Mumbai, India | +91 90000 00000 | demo.candidate@example.com
+LinkedIn | GitHub | TryHackMe
+
+Professional Summary
+
+Cybersecurity-focused B.Tech graduate in Artificial Intelligence and Data Science, holding CEH v13 and CAP v2,
+with a strong interest in web application security, VAPT, and network security. Hands-on with Burp Suite
+and PortSwigger Web Security Academy labs (SQL injection, XSS, CORS, JWT, authentication, business logic flaws),
+backed by solid networking fundamentals (TCP/IP, DNS, subnetting, routing) and AWS network security.
+
+Certifications
+
+Certified Ethical Hacker (CEH v13) -- EC-Council
+Certified AppSec Practitioner (CAP v2) -- The SecOps Group
+
+Technical Skills
+
+Application Security: Penetration Testing, Vulnerability Assessment, Burp Suite, Kali Linux, Nmap, Metasploit,
+OWASP Top 10, SQL Injection, XSS, CORS, JWT, Authentication Flaws, Information Disclosure, Business Logic
+Vulnerabilities
+Networking & Network Security: TCP/IP, OSI Model, DNS, HTTP/HTTPS, Subnetting, Routing, Firewalls, Packet
+Analysis, Network Reconnaissance, ARP Spoofing, DoS/SYN Flood Attack & Mitigation
+Cloud Security: AWS EC2, S3, VPC, IAM, Security Groups, Load Balancing, Auto Scaling
+Programming & Tools: Python, JavaScript, SQL, Git/GitHub
+
+Training and Labs
+
+TryHackMe -- Junior Penetration Tester Path -- completed network reconnaissance, Nmap, Burp Suite,
+web vulnerabilities, OWASP Top 10, password attacks, and Metasploit.
+PortSwigger Web Security Academy -- solved 200+ Burp Suite labs covering SQL injection, XSS, CORS,
+JWT, and authentication flaws.
+
+Projects
+
+ReconKit -- Python based reconnaissance pipeline that collects subdomains and checks common web issues.

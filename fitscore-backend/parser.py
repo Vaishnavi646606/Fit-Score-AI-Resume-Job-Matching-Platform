@@ -10,7 +10,7 @@ def get_nlp():
 SKILLS_DB = [
     # Programming Languages
     "python", "javascript", "typescript", "java", "c++", "c#",
-    "php", "ruby", "swift", "kotlin", "go", "rust", "scala", "r",
+    "php", "ruby", "swift", "kotlin", "golang", "rust", "scala",
     "perl", "groovy", "shell", "bash",
     
     # Frontend
@@ -34,6 +34,29 @@ SKILLS_DB = [
     "machine learning", "deep learning", "nlp", "tensorflow",
     "pytorch", "scikit-learn", "pandas", "numpy", "keras", "spacy",
     
+    # Security / VAPT
+    "cyber security", "cybersecurity", "information security",
+    "application security", "network security", "cloud security",
+    "web application security", "mobile security", "api security",
+    "penetration testing", "pentest", "vapt", "vulnerability assessment",
+    "vulnerability management", "security testing", "security analyst",
+    "soc analyst", "red team", "blue team", "purple team", "devsecops",
+    "burp suite", "burp", "nmap", "metasploit", "wireshark", "kali linux",
+    "kali", "owasp top 10", "owasp", "sql injection", "xss", "csrf",
+    "ssrf", "xxe", "jwt", "authentication flaws", "business logic flaws",
+    "siem", "splunk", "qradar", "sentinel", "ids", "ips", "waf",
+    "firewall", "endpoint security", "incident response", "threat hunting",
+    "threat intelligence", "threat modeling", "malware analysis", "forensics",
+    "risk assessment", "risk management", "compliance", "iso 27001",
+    "soc 2", "pci dss", "gdpr", "hipaa", "security audit",
+    "nessus", "qualys", "nexpose", "appscan", "checkmarx", "veracode",
+    "fortify", "sonarqube", "semgrep", "trivy", "metasploit framework",
+    "tcp/ip", "subnetting", "packet analysis", "password attacks",
+    "social engineering", "zero trust", "vpc", "security groups",
+    "terraform", "ansible", "helm", "prometheus", "grafana",
+    "ceh", "oscp", "cissp", "comptia security+", "security+",
+    "tryhackme", "hack the box", "portswigger", "bug bounty",
+
     # Other
     "agile", "scrum", "kanban", "jira", "figma", "sketch", "xd",
     "soap", "xml", "json", "yaml", "toml", "html5", "es6", "es7",

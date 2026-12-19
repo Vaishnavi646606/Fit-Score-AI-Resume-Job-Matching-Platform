@@ -35,7 +35,7 @@ This will install:
 
 ## Step 3: Configure Environment Variables
 
-Create a `.env` file in the fitscore-api directory (or update your existing one):
+Create or update the one `.env` file at the project root (the Node API reads it):
 
 ```env
 MONGODB_URI=mongodb://your_connection_string

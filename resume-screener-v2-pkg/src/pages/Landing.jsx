@@ -3,10 +3,10 @@ import Navbar from '../components/Navbar'
 import styles from './Landing.module.css'
 
 const features = [
-  { icon: '📄', title: 'PDF Resume Parser', desc: 'Upload any PDF resume — our NLP engine extracts skills, education, and experience automatically using spaCy NER.' },
-  { icon: '🎯', title: 'TF-IDF Matching', desc: 'Cosine similarity algorithm converts your resume and JD into vectors and measures exact alignment in milliseconds.' },
-  { icon: '📊', title: 'Fit Score Dashboard', desc: 'See your match percentage, skill gaps, and personalized suggestions like "Add Docker" or "Mention AWS".' },
-  { icon: '📁', title: 'History & Tracking', desc: 'Compare your resume across multiple job descriptions. Track improvements over time with full history.' },
+  { icon: '📄', title: 'PDF Resume Parser', desc: 'Upload a text-based PDF resume. The app reads the text and finds skills, education, and experience.' },
+  { icon: '🎯', title: 'Smart Matching', desc: 'Skills, TF-IDF and embeddings compare your resume with the job description.' },
+  { icon: '📊', title: 'Fit Score Dashboard', desc: 'See your match score, skill gaps, and honest suggestions to improve your resume.' },
+  { icon: '📁', title: 'Live Job Matches', desc: 'Get fresh, open jobs that fit your resume. Check every match in your report or history.' },
 ]
 
 const steps = [
@@ -24,7 +24,7 @@ export default function Landing() {
       <section className={styles.hero}>
         <div className={styles.heroGlow} />
         <div className={styles.badge}>
-          <span className={styles.badgeDot} /> AI-Powered · NLP + TF-IDF · Full-Stack
+          <span className={styles.badgeDot} /> AI-Powered · Resume Fit · Live Jobs
         </div>
         <h1 className={styles.heroTitle}>
           Know exactly how well<br />
@@ -92,7 +92,7 @@ export default function Landing() {
       <section className={styles.stack}>
         <div className={styles.sectionLabel}>TECH STACK</div>
         <div className={styles.stackRow}>
-          {['Python + spaCy','HuggingFace','Node.js + Express','React + Vite','MongoDB','REST API','TF-IDF','Oracle Cloud'].map(t => (
+          {['Python + FastAPI','Gemini','OpenRouter','Groq','Adzuna','Node.js + Express','React + Vite','MongoDB'].map(t => (
             <span key={t} className={styles.stackTag}>{t}</span>
           ))}
         </div>

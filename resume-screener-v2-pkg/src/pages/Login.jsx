@@ -1,15 +1,58 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import styles from './Login.module.css'
 import { API_URL, TOKEN_KEY } from '../auth'
 
 export default function Login() {
+  const navigate = useNavigate()
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!email) { setError('Please enter your email'); return }
+    if (!password) { setError('Please enter your password'); return }
+    if (mode === 'register' && !name) { setError('Please enter your name'); return }
+    if (password.length < 6) { setError('Password must be at least 6 characters'); return }
+
+    setLoading(true)
+    try {
+      const endpoint = mode === 'login' ? '/auth/login' : '/auth/register'
+      const body = mode === 'login' ? { email, password } : { email, password, name }
+      const res = await fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      let data = {}
+      try {
+        data = await res.json()
+      } catch {
+        data = {}
+      }
+      if (!res.ok) {
+        setError(data.message || data.error || 'Something went wrong')
+        return
+      }
+      localStorage.setItem(TOKEN_KEY, data.token)
+      const fituser = {
+        ...data.user,
+        plan: data.user?.plan || 'free',
+        analyses_left: data.user?.analyses_left ?? 10,
+      }
+      localStorage.setItem('fituser', JSON.stringify(fituser))
+      navigate('/upload')
+    } catch {
+      setError('Server error. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -20,12 +63,14 @@ export default function Login() {
       <div className={styles.box}>
         <div className={styles.tabs}>
           <button
+            type="button"
             className={mode === 'login' ? styles.tabActive : styles.tab}
-            onClick={() => setMode('login')}
+            onClick={() => { setMode('login'); setError('') }}
           >Sign In</button>
           <button
+            type="button"
             className={mode === 'register' ? styles.tabActive : styles.tab}
-            onClick={() => setMode('register')}
+            onClick={() => { setMode('register'); setError('') }}
           >Create Account</button>
         </div>
 
@@ -38,7 +83,7 @@ export default function Login() {
             : 'Create an account to save your analyses and track progress.'}
         </p>
 
-        <div className={styles.form}>
+        <form className={styles.form} onSubmit={handleSubmit}>
           {mode === 'register' && (
             <div className={styles.field}>
               <label className={styles.label}>Full Name</label>
@@ -86,42 +131,12 @@ export default function Login() {
           )}
           <button
             className={`btn-primary ${styles.submitBtn}`}
+            type="submit"
             disabled={loading}
-            onClick={async () => {
-              setError('')
-              if (!email) { setError('Please enter your email'); return }
-              if (!password) { setError('Please enter your password'); return }
-              if (mode === 'register' && !name) { setError('Please enter your name'); return }
-              if (password.length < 6) { setError('Password must be at least 6 characters'); return }
-
-              setLoading(true)
-              try {
-                const endpoint = mode === 'login' ? '/auth/login' : '/auth/register'
-                const body = mode === 'login' ? { email, password } : { email, password, name }
-                const res = await fetch(`${API_URL}${endpoint}`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(body),
-                })
-                const data = await res.json()
-                if (!res.ok) {
-                  setError(data.message || 'Something went wrong')
-                  return
-                }
-                localStorage.setItem(TOKEN_KEY, data.token)
-                const fituser = { ...data.user, plan: data.user.plan || 'free', analyses_left: data.user.analyses_left ?? 10 }
-                localStorage.setItem('fituser', JSON.stringify(fituser))
-                window.location.href = '/upload'
-              } catch (err) {
-                setError('Server error. Please try again.')
-              } finally {
-                setLoading(false)
-              }
-            }}
           >
             {loading ? 'Please wait...' : mode === 'login' ? 'Sign In →' : 'Create Account →'}
           </button>
-        </div>
+        </form>
 
         <div className={styles.divider}><span>or continue with</span></div>
 

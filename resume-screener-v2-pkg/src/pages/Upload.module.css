@@ -15,24 +15,25 @@
 }
 
 .step {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
   color: var(--accent);
   margin-bottom: 10px;
 }
 
 .title {
-  font-size: 40px;
-  font-weight: 800;
-  letter-spacing: -1px;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   margin-bottom: 10px;
 }
 
 .sub {
   color: var(--text2);
-  font-size: 16px;
-  font-weight: 300;
+  font-size: 15px;
+  font-weight: 400;
 }
 
 .errorBox {
@@ -71,7 +72,7 @@
 .resultScore {
   font-size: 44px;
   line-height: 1;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -2px;
 }
 
@@ -135,7 +136,7 @@
 }
 
 .panelNum {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-size: 11px;
   font-weight: 700;
   color: var(--accent);
@@ -143,7 +144,7 @@
 }
 
 .panelLabel {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-weight: 700;
   font-size: 15px;
 }
@@ -203,7 +204,7 @@
 .fileIcon { font-size: 36px; margin-bottom: 10px; }
 
 .fileName {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-weight: 700;
   font-size: 14px;
   word-break: break-all;
@@ -232,7 +233,7 @@
   border-radius: 10px;
   padding: 16px;
   color: var(--text);
-  font-family: 'DM Sans', sans-serif;
+  font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.6;
   resize: none;
@@ -299,24 +300,36 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.progressWrap {
+  margin-bottom: 20px;
+}
+
+.progressTop {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text2);
+  margin-bottom: 8px;
+}
+
+.progressPct {
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
 .loadingBar {
-  height: 3px;
+  height: 6px;
   background: var(--border);
-  border-radius: 2px;
-  margin-top: 24px;
+  border-radius: 3px;
   overflow: hidden;
 }
 
 .loadingFill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent2));
-  border-radius: 2px;
-  animation: loading 2.2s ease-in-out forwards;
-}
-
-@keyframes loading {
-  0% { width: 0; }
-  100% { width: 92%; }
+  background: linear-gradient(90deg, var(--accent), var(--accent3));
+  border-radius: 3px;
+  transition: width 0.3s ease;
 }
 
 @media (max-width: 700px) {

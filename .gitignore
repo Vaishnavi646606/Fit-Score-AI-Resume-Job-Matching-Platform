@@ -29,6 +29,9 @@ lerna-debug.log*
 **/.env.production.local
 **/.env.production
 
+# Playwright browser profiles (local, temp data)
+**/.pw_profile/
+
 # Editor and OS files
 .vscode/
 .idea/

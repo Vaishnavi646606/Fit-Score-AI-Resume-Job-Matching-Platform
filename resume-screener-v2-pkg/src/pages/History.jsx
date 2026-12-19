@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import styles from './History.module.css'
 
 export default function History() {
   const navigate = useNavigate()
-  const [history, setHistory] = useState([])
-
-  useEffect(() => {
-    const h = JSON.parse(localStorage.getItem('fithistory') || '[]')
-    setHistory(h)
-  }, [])
+  const [history, setHistory] = useState(() => {
+    try {
+      const h = JSON.parse(localStorage.getItem('fithistory') || '[]')
+      return Array.isArray(h) ? h : []
+    } catch {
+      return []
+    }
+  })
 
   const scoreColor = s => s >= 80 ? 'var(--accent3)' : s >= 60 ? 'var(--accent)' : 'var(--accent2)'
   const scoreLabel = s => s >= 80 ? 'Strong' : s >= 60 ? 'Good' : 'Weak'
@@ -53,33 +55,40 @@ export default function History() {
           </div>
         ) : (
           <div className={styles.list}>
-            {history.map((item, i) => (
+            {history.map((item, i) => {
+              const score = Number.isFinite(Number(item.score)) ? Math.round(Number(item.score)) : 0
+              const matched = Array.isArray(item.matched) ? item.matched : (item.matchedSkills || [])
+              const missing = Array.isArray(item.missing) ? item.missing : (item.missingSkills || [])
+              return (
               <div key={i} className={styles.row} onClick={() => loadResult(item)}>
                 <div className={styles.rowLeft}>
-                  <div className={styles.rowScore} style={{color: scoreColor(item.score)}}>
-                    <span className={styles.scoreNum}>{item.score}</span>
-                    <span className={styles.scoreLabel}>{scoreLabel(item.score)}</span>
+                  <div className={styles.rowScore} style={{color: scoreColor(score)}}>
+                    <span className={styles.scoreNum}>{score}</span>
+                    <span className={styles.scoreLabel}>{scoreLabel(score)}</span>
                   </div>
                   <div>
-                    <div className={styles.rowFile}>{item.fileName}</div>
+                    <div className={styles.rowFile}>{item.fileName || 'Resume'}</div>
                     <div className={styles.rowJd}>{item.jdSnippet}</div>
                     <div className={styles.rowDate}>
-                      {new Date(item.timestamp).toLocaleDateString('en-IN', {
-                        day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
-                      })}
+                      {Number.isNaN(new Date(item.timestamp).getTime())
+                        ? 'Date unknown'
+                        : new Date(item.timestamp).toLocaleDateString('en-IN', {
+                            day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
+                          })}
                     </div>
                   </div>
                 </div>
                 <div className={styles.rowRight}>
                   <div className={styles.skillCount}>
-                    <span style={{color:'var(--accent3)'}}>✓ {item.matched.length}</span> matched
+                    <span style={{color:'var(--accent3)'}}>✓ {matched.length}</span> matched
                     <span style={{margin:'0 6px', color:'var(--text3)'}}>·</span>
-                    <span style={{color:'var(--accent2)'}}>✗ {item.missing.length}</span> missing
+                    <span style={{color:'var(--accent2)'}}>✗ {missing.length}</span> missing
                   </div>
                   <span className={styles.viewLink}>View Report →</span>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

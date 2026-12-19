@@ -1,44 +1,66 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDropzone } from 'react-dropzone'
 import Navbar from '../components/Navbar'
 import styles from './Upload.module.css'
 import { API_URL, getToken } from '../auth'
 
+const firstArray = (...values) => values.find(v => Array.isArray(v)) || []
+const firstNumber = (...values) => values.find(v => typeof v === 'number')
+
+function phaseLabel(progress) {
+  if (progress < 25) return 'Uploading resume…'
+  if (progress < 55) return 'Reading resume text…'
+  if (progress < 80) return 'Comparing skills with the job description…'
+  return 'Scoring and writing suggestions…'
+}
+
 export default function Upload() {
   const navigate = useNavigate()
   const [file, setFile] = useState(null)
   const [jd, setJd] = useState('')
   const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
- // const [usageKey, setUsageKey] = useState(0)
+  const timerRef = useRef(null)
+
+  useEffect(() => () => clearInterval(timerRef.current), [])
 
   const onDrop = useCallback(accepted => {
     if (accepted[0]) setFile(accepted[0])
   }, [])
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop,
     accept: { 'application/pdf': ['.pdf'] },
     maxFiles: 1,
   })
 
   const handleAnalyze = async () => {
-  if (!file || !jd.trim()) {
-    setError('Please upload a resume and paste a job description before analyzing.')
-    return
-  }
+    if (!file || !jd.trim()) {
+      setError('Please upload a resume and paste a job description before analyzing.')
+      return
+    }
 
     setLoading(true)
     setError('')
     setResult(null)
+    setProgress(1)
+
+    // The browser cannot read upload progress, so show a steady climb
+    // to 90% and jump to 100% when the server answers.
+    let current = 1
+    clearInterval(timerRef.current)
+    timerRef.current = setInterval(() => {
+      current = Math.min(current + 1 + Math.random() * 6, 90)
+      setProgress(Math.round(current))
+    }, 320)
 
     try {
       const formData = new FormData()
       formData.append('resume', file)
       formData.append('jd', jd)
-      
 
       const res = await fetch(`${API_URL}/analyze`, {
         method: 'POST',
@@ -53,144 +75,91 @@ export default function Upload() {
         data = {}
       }
 
-      console.log('Full /analyze response:', data)
-
       if (!res.ok) {
         throw new Error(data?.message || data?.error || 'Failed to analyze resume')
       }
 
+      clearInterval(timerRef.current)
+      setProgress(100)
+
       const analysisData = data?.data ?? data
 
-      const rawScore =
-        typeof data?.score === 'number'
-          ? data.score
-          : typeof data?.data?.score === 'number'
-            ? data.data.score
-            : null
-
       const normalizedResult = {
-        score: rawScore,
+        score:
+          firstNumber(analysisData?.score, data?.score) ??
+          0,
         message: typeof data?.message === 'string' ? data.message : '',
         fileName: file.name,
         jdSnippet: jd.slice(0, 80) + (jd.length > 80 ? '...' : ''),
-        //jobs: Array.isArray(analysisData.jobs) ? analysisData.jobs : [],
-        jobs: Array.isArray(data?.jobs)
-  ? data.jobs
-  : Array.isArray(data?.ranked_jobs)
-    ? data.ranked_jobs
-    : Array.isArray(analysisData?.jobs)
-      ? analysisData.jobs
-      : [],
-        llm_explanation: analysisData.llm_explanation || null,
-        score_breakdown: analysisData.score_breakdown || null,
-        matchedSkills: Array.isArray(data?.matchedSkills)
-          ? data.matchedSkills
-          : Array.isArray(data?.matched)
-            ? data.matched
-            : Array.isArray(data?.matched_skills)
-              ? data.matched_skills
-              : [],
-        
-        missingSkills: Array.isArray(analysisData?.missingSkills)
-          ? data.missingSkills
-          : Array.isArray(data?.missing)
-            ? data.missing
-            : Array.isArray(data?.missing_skills)
-              ? data.missing_skills
-              : [],
-        suggestions: Array.isArray(analysisData.suggestions) ? analysisData.suggestions : [],
-        educationScore: typeof analysisData.educationScore === 'number' ? analysisData.educationScore : (typeof analysisData.education_match === 'number' ? analysisData.education_match : 0),
-       experienceScore: typeof analysisData.experienceScore === 'number' ? analysisData.experienceScore : (typeof analysisData.experience_match === 'number' ? analysisData.experience_match : 0),
-                skillsScore: typeof analysisData.skillsScore === 'number'
-          ? analysisData.skillsScore
-          : (typeof analysisData.skills_match === 'number'
-            ? analysisData.skills_match
-            : 0),
-
-        keywords: Array.isArray(analysisData.keywords)
-          ? analysisData.keywords
-          : [],
-
-        radarData: Array.isArray(analysisData.radarData)
-          ? analysisData.radarData
-          : [],
-
-        matchedSkills: Array.isArray(analysisData?.matchedSkills)
-  ? analysisData.matchedSkills
-  : Array.isArray(analysisData?.matched)
-    ? analysisData.matched
-    : [],
-
-        missing: Array.isArray(analysisData?.missingSkills)
-          ? analysisData.missingSkills
-          : Array.isArray(analysisData?.missing)
-            ? analysisData.missing
-            : [],
-
-        experience_match: typeof analysisData.experienceScore === 'number'
-          ? analysisData.experienceScore
-          : (typeof analysisData.experience_match === 'number'
-            ? analysisData.experience_match
-            : 0),
-
-        skills_match: typeof analysisData.skillsScore === 'number'
-          ? analysisData.skillsScore
-          : (typeof analysisData.skills_match === 'number'
-            ? analysisData.skills_match
-            : 0),
-
-        education_match: typeof analysisData.educationScore === 'number'
-          ? analysisData.educationScore
-          : (typeof analysisData.education_match === 'number'
-            ? analysisData.education_match
-            : 0),
-
+        jobs: firstArray(
+          data?.ranked_jobs,
+          data?.jobs,
+          analysisData?.jobs,
+          analysisData?.ranked_jobs
+        ),
+        llm_explanation: analysisData?.llm_explanation || null,
+        score_breakdown: analysisData?.score_breakdown || null,
+        matchedSkills: firstArray(
+          analysisData?.matchedSkills,
+          analysisData?.matched,
+          data?.matchedSkills,
+          data?.matched,
+          data?.matched_skills
+        ),
+        missingSkills: firstArray(
+          analysisData?.missingSkills,
+          analysisData?.missing,
+          data?.missingSkills,
+          data?.missing,
+          data?.missing_skills
+        ),
+        suggestions: firstArray(analysisData?.suggestions, data?.suggestions),
+        educationScore: firstNumber(analysisData?.educationScore, analysisData?.education_match) ?? 0,
+        experienceScore: firstNumber(analysisData?.experienceScore, analysisData?.experience_match) ?? 0,
+        skillsScore: firstNumber(analysisData?.skillsScore, analysisData?.skills_match) ?? 0,
+        keywords: firstArray(analysisData?.keywords),
+        radarData: firstArray(analysisData?.radarData),
         timestamp: new Date().toISOString(),
       }
 
+      // Keep snake_case aliases so older components keep working.
+      normalizedResult.experience_match = normalizedResult.experienceScore
+      normalizedResult.skills_match = normalizedResult.skillsScore
+      normalizedResult.education_match = normalizedResult.educationScore
+      normalizedResult.missing = normalizedResult.missingSkills
+      normalizedResult.matched = normalizedResult.matchedSkills
+
       // Save user usage
-const user = JSON.parse(localStorage.getItem('fituser') || '{}')
-localStorage.setItem('fituser', JSON.stringify({
-  ...user,
-  plan: data.plan || user.plan || 'free',
-  analyses_left: data.analyses_left ?? user.analyses_left,
-}))
+      const user = JSON.parse(localStorage.getItem('fituser') || '{}')
+      localStorage.setItem('fituser', JSON.stringify({
+        ...user,
+        plan: data?.plan || user.plan || 'free',
+        analyses_left: data?.analyses_left ?? user.analyses_left,
+      }))
 
-// Save analysis result
-sessionStorage.setItem('fitresult', JSON.stringify(normalizedResult))
+      // Save analysis result
+      sessionStorage.setItem('fitresult', JSON.stringify(normalizedResult))
 
-// Save to history BEFORE navigating
-const history = JSON.parse(localStorage.getItem('fithistory') || '[]')
+      // Save to history BEFORE navigating
+      const history = JSON.parse(localStorage.getItem('fithistory') || '[]')
+      history.unshift(normalizedResult)
+      localStorage.setItem('fithistory', JSON.stringify(history.slice(0, 20)))
 
-const historyItem = {
-  ...normalizedResult,
-  matched: normalizedResult.matchedSkills || [],
-  missing: normalizedResult.missing || normalizedResult.missingSkills || [],
-}
+      setResult(normalizedResult)
 
-history.unshift(historyItem)
-
-localStorage.setItem(
-  'fithistory',
-  JSON.stringify(history.slice(0, 20))
-)
-
-// Update UI
-setResult(normalizedResult)
-//setUsageKey(k => k + 1)
-
-// Navigate only AFTER history is saved
-navigate('/results')
+      // Let the bar show 100% for a moment, then open the report.
+      setTimeout(() => navigate('/results'), 500)
     } catch (err) {
+      clearInterval(timerRef.current)
+      setProgress(0)
+      setLoading(false)
       setError(err?.message || 'Something went wrong while analyzing your resume.')
       setResult(null)
-    } finally {
-      setLoading(false)
     }
   }
 
   const score = result?.score ?? null
-  const matchedSkills = result?.matchedSkills || result?.matched || []
+  const matchedSkills = result?.matchedSkills || []
 
   return (
     <div className={styles.page}>
@@ -202,9 +171,7 @@ navigate('/results')
           <p className={styles.sub}>Drop your resume PDF and paste the job description below.</p>
         </div>
 
-        
-  
-{error && <div className={styles.errorBox}>{error}</div>}
+        {error && <div className={styles.errorBox}>{error}</div>}
 
         {result && (
           <div className={styles.resultCard}>
@@ -254,12 +221,14 @@ navigate('/results')
                   <div className={styles.fileName}>{file.name}</div>
                   <div className={styles.fileSize}>{(file.size / 1024).toFixed(1)} KB · PDF ready</div>
                   <button
+                    type="button"
                     className={styles.changeBtn}
                     onClick={e => {
                       e.stopPropagation()
                       setFile(null)
                       setResult(null)
                       setError('')
+                      open()
                     }}
                   >
                     Change file
@@ -283,7 +252,7 @@ navigate('/results')
               <span className={styles.panelNum}>02</span>
               <span className={styles.panelLabel}>Job Description</span>
             </div>
-            
+
             <textarea
               className={styles.textarea}
               placeholder="Paste the full job description here…&#10;&#10;Include responsibilities, requirements, and tech stack for the most accurate score."
@@ -297,11 +266,23 @@ navigate('/results')
           </div>
         </div>
 
+        {loading && (
+          <div className={styles.progressWrap}>
+            <div className={styles.progressTop}>
+              <span>{phaseLabel(progress)}</span>
+              <span className={styles.progressPct}>{progress}%</span>
+            </div>
+            <div className={styles.loadingBar}>
+              <div className={styles.loadingFill} style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+        )}
+
         {/* Analyze Button */}
         <div className={styles.actions}>
           <div className={styles.readyCheck}>
             <span className={file ? styles.checkDone : styles.checkPending}>●</span> Resume
-            <span style={{margin:'0 8px',color:'var(--text3)'}}>·</span>
+            <span style={{ margin: '0 8px', color: 'var(--text3)' }}>·</span>
             <span className={jd.length > 50 ? styles.checkDone : styles.checkPending}>●</span> Job Description
           </div>
           <button
@@ -311,7 +292,7 @@ navigate('/results')
           >
             {loading ? (
               <span className={styles.loadRow}>
-                <span className={styles.spinner} /> Analyzing with NLP…
+                <span className={styles.spinner} /> Analyzing… {progress}%
               </span>
             ) : (
               'Analyze My Fit Score →'
@@ -319,11 +300,6 @@ navigate('/results')
           </button>
         </div>
 
-        {loading && (
-          <div className={styles.loadingBar}>
-            <div className={styles.loadingFill} />
-          </div>
-        )}
       </div>
     </div>
   )

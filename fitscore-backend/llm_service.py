@@ -2,19 +2,16 @@ import os
 import json
 import time
 
-from dotenv import load_dotenv
+from env_path import load_env
 from google import genai
 
-load_dotenv()
+load_env()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-if not GEMINI_API_KEY:
-    raise ValueError("GEMINI_API_KEY is not set in .env")
-
-client = genai.Client(
-    api_key=GEMINI_API_KEY
-)
+# No key must not stop the API from starting. The score still works;
+# only the written explanation is skipped.
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 
 def generate_llm_explanation(
@@ -26,6 +23,17 @@ def generate_llm_explanation(
 
     if retrieved_jobs is None:
         retrieved_jobs = []
+
+    if client is None:
+        print("⚠️ GEMINI_API_KEY is not set, skipping LLM explanation")
+        return {
+            "why_fit": [],
+            "strengths": [],
+            "missing_skills": score_result.get("missingSkills") or [],
+            "resume_improvements": score_result.get("suggestions") or [],
+            "job_recommendations": [],
+            "overall_explanation": "The AI explanation is not available.",
+        }
 
     # ---------------------------------------------------------
     # Prepare RAG context
@@ -178,7 +186,9 @@ Return ONLY valid JSON with exactly these fields:
     # Gemini API with retry
     # ---------------------------------------------------------
 
-    max_retries = 3
+    # Two tries only. A rate limit will not clear in a few seconds, and the
+    # whole request should not wait for it.
+    max_retries = 2
 
     for attempt in range(1, max_retries + 1):
 
@@ -298,10 +308,18 @@ Return ONLY valid JSON with exactly these fields:
                 f" {error_message}"
             )
 
-            # Retry only if attempts remain
-            if attempt < max_retries:
+            # A quota or key problem stays a problem. Stop at once.
+            rate_limited = (
+                "429" in error_message
+                or "RESOURCE_EXHAUSTED" in error_message
+                or "quota" in error_message.lower()
+                or "API key" in error_message
+            )
 
-                wait_time = 2 ** attempt
+            # Retry only if attempts remain
+            if attempt < max_retries and not rate_limited:
+
+                wait_time = 1
 
                 print(
                     f"⏳ Retrying in "

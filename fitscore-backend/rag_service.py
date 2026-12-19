@@ -3,8 +3,9 @@ import json
 import os
 import time
 
-from dotenv import load_dotenv
 from google import genai
+
+from env_path import load_env
 
 from vector_service import search_similar_jobs
 
@@ -13,10 +14,7 @@ from vector_service import search_similar_jobs
 # Load environment
 # -----------------------------------------
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ENV_PATH = os.path.join(BASE_DIR, ".env")
-
-load_dotenv(ENV_PATH)
+load_env()
 
 
 # -----------------------------------------
@@ -76,6 +74,14 @@ def generate_rag_explanation(
     print(
         f"🔎 Retrieved {len(retrieved_jobs)} relevant jobs"
     )
+
+    # Nothing stored yet. Skip the model call instead of waiting on it.
+    if not retrieved_jobs:
+        return {
+            "retrieved_jobs": [],
+            "context_summary": "No stored jobs matched this resume yet.",
+            "recommendations": [],
+        }
 
     # -----------------------------------------
     # 2. Build compact retrieved context

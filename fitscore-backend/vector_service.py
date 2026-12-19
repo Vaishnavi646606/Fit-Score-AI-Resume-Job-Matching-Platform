@@ -1,6 +1,6 @@
 import os
 
-from dotenv import load_dotenv
+from env_path import load_env
 from pymongo import MongoClient
 
 from embedding_service import get_embedding
@@ -10,7 +10,7 @@ from embedding_service import get_embedding
 # LOAD ENVIRONMENT VARIABLES
 # ==================================================
 
-load_dotenv()
+load_env()
 
 
 # ==================================================

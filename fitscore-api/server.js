@@ -1,4 +1,5 @@
-require('dotenv').config();
+// The project uses one .env file at the repo root.
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 
 const express = require('express');
 const cors = require('cors');
@@ -27,11 +28,17 @@ console.log(`Python service URL: ${PYTHON_URL}`);
 app.set('trust proxy', 1);
 
 // CORS configuration - allows frontend to communicate with backend
+const allowedOrigins = [
+  "https://fit-score-beta.vercel.app",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+if (FRONTEND_URL && !allowedOrigins.includes(FRONTEND_URL)) {
+  allowedOrigins.push(FRONTEND_URL);
+}
+
 const corsOptions = {
-  origin: [
-    "https://fit-score-beta.vercel.app",
-    "http://localhost:5173"
-  ],
+  origin: allowedOrigins,
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"]

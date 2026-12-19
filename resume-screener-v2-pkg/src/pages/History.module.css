@@ -16,9 +16,9 @@
 }
 
 .title {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -1px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
 .sub {
@@ -40,7 +40,7 @@
 .emptyIcon { font-size: 48px; margin-bottom: 16px; }
 
 .empty h3 {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-size: 20px;
   font-weight: 700;
   margin-bottom: 8px;
@@ -91,8 +91,8 @@
 }
 
 .scoreNum {
-  font-family: 'Syne', sans-serif;
-  font-weight: 800;
+  font-family: var(--font-heading);
+  font-weight: 700;
   font-size: 28px;
   line-height: 1;
 }
@@ -105,7 +105,7 @@
 }
 
 .rowFile {
-  font-family: 'Syne', sans-serif;
+  font-family: var(--font-heading);
   font-weight: 600;
   font-size: 14px;
   white-space: nowrap;

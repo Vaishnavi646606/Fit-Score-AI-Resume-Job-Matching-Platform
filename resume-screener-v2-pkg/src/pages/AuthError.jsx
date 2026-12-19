@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import styles from "./Login.module.css";
 
@@ -15,7 +14,7 @@ export default function AuthError() {
       <div className={styles.box}>
         <h2 className={styles.title}>Authentication Failed</h2>
         <p className={styles.sub}>
-          {decodeURIComponent(message)}
+          {message}
         </p>
 
         <div style={{

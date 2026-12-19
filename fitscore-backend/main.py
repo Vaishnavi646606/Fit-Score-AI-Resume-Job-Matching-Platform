@@ -1,21 +1,36 @@
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 from rag_service import generate_rag_explanation
 import time
 
 import shutil
 import os
+import re
 import uuid
 import json
+import hashlib
+import threading
 import requests
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    TimeoutError as FutureTimeoutError,
+    wait,
+)
 
-from dotenv import load_dotenv
+from env_path import load_env
 
-load_dotenv()
+load_env()
 
 from job_ranker import rank_jobs
 from adzuna_service import search_adzuna_jobs
+from gemini_job_search import search_jobs_with_gemini
+from openrouter_job_search import search_jobs_with_openrouter
+from groq_job_search import search_jobs_with_groq, filter_job_list, _resume_profile
+from free_web_search import search_jobs_web_free
+from free_job_feeds import search_free_job_feeds
 
 from parser import (
     extract_text_from_pdf,
@@ -27,6 +42,7 @@ from parser import (
 from matcher import calculate_score
 from llm_service import generate_llm_explanation
 from memory_utils import log_memory
+from auth_service import register as register_user, login as login_user, make_token
 
 
 app = FastAPI()
@@ -42,12 +58,20 @@ async def log_startup_memory():
 # CORS CONFIGURATION
 # ==================================================
 
+FRONTEND_URL = (os.getenv("FRONTEND_URL") or "").rstrip("/")
+
+CORS_ORIGINS = [
+    "https://fit-score-beta.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+if FRONTEND_URL and FRONTEND_URL not in CORS_ORIGINS:
+    CORS_ORIGINS.append(FRONTEND_URL)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://fit-score-beta.vercel.app",
-        "http://localhost:5173",
-    ],
+    allow_origins=CORS_ORIGINS,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -66,12 +90,314 @@ def home():
     }
 
 
+class AuthBody(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+
+
+@app.post("/auth/register")
+def auth_register(body: AuthBody):
+    user, error = register_user(body.email, body.password, body.name)
+
+    if error:
+        return JSONResponse({"success": False, "message": error}, status_code=400)
+
+    return {"success": True, "token": make_token(user["email"]), "user": user}
+
+
+@app.post("/auth/login")
+def auth_login(body: AuthBody):
+    user, error = login_user(body.email, body.password)
+
+    if error:
+        return JSONResponse({"success": False, "message": error}, status_code=401)
+
+    return {"success": True, "token": make_token(user["email"]), "user": user}
+
+
+@app.get("/auth/google")
+@app.get("/auth/github")
+def auth_social():
+    """Social login is not wired yet. Send the user to the app with a
+    guest token so the demo flow still works."""
+    frontend = os.getenv("FRONTEND_URL", "http://localhost:5173")
+    token = make_token("guest@fitscore.dev")
+    return RedirectResponse(f"{frontend}/auth-callback?token={token}")
+
+
+@app.get("/health")
+def health():
+    """Small check the frontend and hosts can call."""
+    return {
+        "ok": True,
+        "mode": "live",
+        "sources": {
+            "adzuna": bool(os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_API_KEY")),
+            "free_web": os.getenv("FREE_WEB_SEARCH", "1") != "0",
+            "openrouter": bool(os.getenv("OPENROUTER_API_KEY")) and os.getenv("OPENROUTER_WEB_SEARCH", "1") != "0",
+            "groq": bool(os.getenv("GROQ_API_KEY")) and os.getenv("GROQ_WEB_SEARCH", "1") != "0",
+            "browser_check": os.getenv("PLAYWRIGHT_CHECK", "1") != "0",
+            "gemini": bool(os.getenv("GEMINI_API_KEY")),
+            "free_feeds": True,
+        },
+    }
+
+
+# ==================================================
+# JOB COLLECTION HELPERS
+# ==================================================
+
+
+def _normalize_words(text: str) -> str:
+    text = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _job_key(job):
+    """Key used to drop the same job when two boards return it.
+
+    Title suffixes like "at TIAA, Pune" and company location words are
+    ignored, so one job from two boards becomes one result.
+    """
+    title = _normalize_words(job.get("title"))
+    title = re.sub(r"\s+at\s+.*$", "", title)
+    title = title.replace("job list", "").strip()
+
+    company = _normalize_words(job.get("company"))
+    company = company.split(" ")[0] if company else ""
+    return title, company
+
+
+def _safe_source(name: str, fetch):
+    """Run one job source. A broken source must not stop the others."""
+    import time
+
+    start = time.perf_counter()
+
+    try:
+        jobs = fetch() or []
+        print(
+            f"⏱️ {name} took {time.perf_counter() - start:.2f} seconds "
+            f"and returned {len(jobs)} jobs"
+        )
+        return name, jobs
+
+    except Exception as error:
+        print(f"❌ {name} error: {error}")
+        return name, []
+
+
+# Job results depend on the resume, not on the job description. Keep the
+# result for a short time, so a new JD for the same resume does not pay for
+# another OpenRouter call or use more Groq quota.
+_JOB_CACHE = {}
+_JOB_CACHE_LOCK = threading.Lock()
+
+
+def _job_cache_key(resume_text: str, roles, top_n: int):
+    digest = hashlib.sha256(
+        (resume_text or "").encode("utf-8", errors="ignore")
+    ).hexdigest()
+    return digest, tuple(roles or []), top_n
+
+
+def _job_cache_get(key):
+    try:
+        minutes = float(os.getenv("JOB_CACHE_MINUTES", "15"))
+    except ValueError:
+        minutes = 15.0
+    if minutes <= 0:
+        return None
+
+    with _JOB_CACHE_LOCK:
+        item = _JOB_CACHE.get(key)
+        if not item:
+            return None
+        saved_at, jobs = item
+        if time.time() - saved_at > minutes * 60:
+            _JOB_CACHE.pop(key, None)
+            return None
+        return [dict(job) for job in jobs]
+
+
+def _job_cache_set(key, jobs):
+    try:
+        minutes = float(os.getenv("JOB_CACHE_MINUTES", "15"))
+    except ValueError:
+        minutes = 15.0
+    if minutes <= 0 or not jobs:
+        return
+
+    with _JOB_CACHE_LOCK:
+        _JOB_CACHE[key] = (time.time(), [dict(job) for job in jobs])
+        # Keep the cache small in a long-running server.
+        if len(_JOB_CACHE) > 50:
+            oldest = min(_JOB_CACHE, key=lambda k: _JOB_CACHE[k][0])
+            _JOB_CACHE.pop(oldest, None)
+
+
+def _run_sources(sources, timeout: float):
+    """Run sources together and return the jobs that finish in time."""
+    if not sources:
+        return []
+
+    pool = ThreadPoolExecutor(max_workers=len(sources))
+    futures = {
+        pool.submit(_safe_source, name, fetch): name for name, fetch in sources
+    }
+
+    # Do not wait forever for one slow source. Use the jobs that arrived
+    # in time and skip the rest.
+    done, pending = wait(futures, timeout=max(1.0, timeout))
+
+    jobs = []
+    for future in done:
+        try:
+            name, found = future.result()
+        except Exception as error:
+            print(f"❌ source error: {error}")
+            continue
+        print(f"✅ {name} returned {len(found)} jobs")
+        jobs.extend(found)
+
+    for future in pending:
+        future.cancel()
+        print(
+            f"⏭️ {futures[future]} did not finish in {timeout:g}s, skipped"
+        )
+
+    pool.shutdown(wait=False, cancel_futures=True)
+    return jobs
+
+
+def collect_and_rank_jobs(resume_text: str, roles=None):
+    """Ask job sources, then rank what comes back.
+
+    Stage 1: Adzuna, free web search, OpenRouter and Gemini grounded.
+    Stage 2: Groq runs only when stage 1 gives few jobs. Groq has a small
+    daily token quota, so this saves it for the times it is needed.
+    """
+    limit = int(os.getenv("JOB_SEARCH_LIMIT", "10"))
+    top_n = int(os.getenv("JOB_RESULT_LIMIT", "10"))
+
+    # Use the roles read from the resume. Gemini roles are job titles, so
+    # job board searches and the title check get better words.
+    if not roles:
+        profile = _resume_profile(resume_text)
+        roles = profile.get("roles") or []
+    if not roles:
+        from search_queries import search_words
+        roles = search_words(resume_text, limit=3)
+
+    cache_key = _job_cache_key(resume_text, roles, top_n)
+    cached = _job_cache_get(cache_key)
+    if cached is not None:
+        print(f"♻️ Cached job results: {len(cached)} jobs")
+        return cached
+
+    print(f"🔎 Job search words: {roles}")
+
+    budget = max(10.0, float(os.getenv("JOB_SEARCH_TIMEOUT_SECONDS", "60")))
+    deadline = time.monotonic() + budget
+
+    primary_sources = [
+        ("Adzuna", lambda: search_adzuna_jobs(resume_text, queries=roles)),
+        ("Free web search", lambda: search_jobs_web_free(resume_text, limit=limit, roles=roles)),
+        ("OpenRouter web", lambda: search_jobs_with_openrouter(resume_text, limit=limit)),
+        ("Gemini grounded", lambda: search_jobs_with_gemini(resume_text, limit=limit)),
+    ]
+
+    all_jobs = _run_sources(
+        primary_sources,
+        timeout=min(budget, float(os.getenv("PRIMARY_SEARCH_TIMEOUT_SECONDS", "30"))),
+    )
+
+    # Groq has a free daily quota. Use it when the other sources found few
+    # jobs, or when the user asks for it.
+    min_jobs = int(os.getenv("GROQ_MIN_JOBS", str(limit * 3)))
+    always_groq = os.getenv("GROQ_ALWAYS_SEARCH", "0") == "1"
+    remaining = deadline - time.monotonic()
+
+    if (always_groq or len(all_jobs) < min_jobs) and remaining > 4:
+        print(f"🔎 Groq web starts (stage 1 found {len(all_jobs)} jobs)")
+        all_jobs.extend(
+            _run_sources(
+                [("Groq web", lambda: search_jobs_with_groq(resume_text, limit=limit))],
+                timeout=remaining,
+            )
+        )
+    else:
+        print(
+            f"⏭️ Groq web skipped: stage 1 found {len(all_jobs)} jobs "
+            f"(quota saved). Set GROQ_ALWAYS_SEARCH=1 to always call it."
+        )
+
+    # Key-free feeds are a fallback only. They carry few India roles.
+    if len(all_jobs) < 5:
+        name, jobs = _safe_source(
+            "Free feeds",
+            lambda: search_free_job_feeds(resume_text, limit=int(os.getenv("FREE_FEED_LIMIT", "30"))),
+        )
+        all_jobs.extend(jobs)
+
+    # Remove duplicates by title + company.
+    unique_jobs = []
+    seen_jobs = set()
+
+    for job in all_jobs:
+        if not (job.get("applyUrl") or job.get("url") or job.get("redirect_url")):
+            continue
+
+        key = _job_key(job)
+        if not key[0] or key in seen_jobs:
+            continue
+
+        seen_jobs.add(key)
+        unique_jobs.append(job)
+
+    print(f"🧮 {len(unique_jobs)} unique jobs after de-duplication")
+
+    # Same checks for every source: drop job list pages, old posts and jobs
+    # that ask for much more experience than the resume shows.
+    unique_jobs = filter_job_list(unique_jobs, resume_text)
+    print(f"🧮 {len(unique_jobs)} jobs after date, level and list-page checks")
+
+    # When every checked job is gone, try the key-free feeds as a last resort.
+    if not unique_jobs:
+        name, jobs = _safe_source(
+            "Free feeds",
+            lambda: search_free_job_feeds(
+                resume_text, limit=int(os.getenv("FREE_FEED_LIMIT", "30"))
+            ),
+        )
+        unique_jobs = filter_job_list(jobs, resume_text)
+
+    if not unique_jobs:
+        print("⚠️ No jobs found from any source")
+        return []
+
+    print("🧠 Ranking jobs...")
+    start = time.perf_counter()
+
+    ranked_jobs = rank_jobs(resume_text, unique_jobs, role_terms=roles)
+
+    print(f"⏱️ Job ranking took {time.perf_counter() - start:.2f} seconds")
+
+    ranked_jobs = ranked_jobs[:top_n]
+
+    print(f"🏆 Ranked {len(ranked_jobs)} jobs (showing top {top_n})")
+
+    _job_cache_set(cache_key, ranked_jobs)
+    return ranked_jobs
+
+
 # ==================================================
 # ANALYZE RESUME
 # ==================================================
 
 @app.post("/analyze")
-async def analyze_resume(
+def analyze_resume(
     resume: UploadFile = File(...),
     jd: str = Form(...),
 ):
@@ -116,14 +442,17 @@ async def analyze_resume(
                 "too little text extracted"
             )
 
-            return {
-                "success": False,
-                "error": "Resume text extraction failed",
-                "extractedTextLength": len(resume_text),
-                "extractedSkills": [],
-                "jdKeywords": [],
-                "matchedSkills": [],
-            }
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "success": False,
+                    "error": "Could not read text from this PDF. Upload a text-based PDF, not a scan.",
+                    "extractedTextLength": len(resume_text),
+                    "extractedSkills": [],
+                    "jdKeywords": [],
+                    "matchedSkills": [],
+                },
+            )
 
 
         # ==================================================
@@ -197,49 +526,28 @@ async def analyze_resume(
 
 
         # ==================================================
-        # 4. LLM EXPLANATION
+        # 4. START THE SLOW WORK AT THE SAME TIME
         # ==================================================
 
-        print("🤖 Generating LLM explanation...")
+        # Job search, the LLM explanation and the RAG explanation each wait
+        # on the network. Running them together makes the answer much faster.
 
-        step_start = time.perf_counter()
+        print("🚀 Starting job search, LLM and RAG in parallel...")
 
-        llm_explanation = generate_llm_explanation(
-            resume_text,
-            jd,
-            result
-        )
+        pool = ThreadPoolExecutor(max_workers=3)
 
-        print(
-            f"⏱️ LLM explanation took "
-            f"{time.perf_counter() - step_start:.2f} seconds"
-        )
+        # Search words come from this resume, so they are shown in the answer.
+        # Gemini reads the resume once and gives real job titles for the
+        # board searches. Local words are used when Gemini is not available.
+        from search_queries import search_words
 
-        result["llm_explanation"] = llm_explanation
+        profile = _resume_profile(resume_text)
+        search_terms = profile.get("roles") or search_words(resume_text, limit=3)
+        result["search_words"] = search_terms
 
-
-        # ==================================================
-        # 5. RAG EXPLANATION
-        # ==================================================
-
-        step_start = time.perf_counter()
-
-        rag_explanation = generate_rag_explanation(
-            resume_text,
-            jd,
-            top_k=3
-        )
-
-        print(
-            f"⏱️ RAG explanation took "
-            f"{time.perf_counter() - step_start:.2f} seconds"
-        )
-
-        result["rag_explanation"] = rag_explanation
-
-        print(
-            "✅ LLM explanation generated"
-        )
+        jobs_future = pool.submit(collect_and_rank_jobs, resume_text, search_terms)
+        llm_future = pool.submit(generate_llm_explanation, resume_text, jd, result)
+        rag_future = pool.submit(generate_rag_explanation, resume_text, jd, 3)
 
 
         # ==================================================
@@ -348,51 +656,30 @@ async def analyze_resume(
 
        
         # ==================================================
-        # 9. ADZUNA JOB SEARCH
+        # 9. COLLECT JOB SEARCH, LLM AND RAG
         # ==================================================
 
-        ranked_jobs = []
+        # collect_and_rank_jobs stops waiting for sources at this limit.
+        # Give it a small margin to rank what came back.
+        job_timeout = float(os.getenv("JOB_SEARCH_TIMEOUT_SECONDS", "60")) + 10
 
         try:
-            print("\n🔎 Searching Adzuna jobs...")
-
-            adzuna_start = time.perf_counter()
-            adzuna_jobs = search_adzuna_jobs()
+            ranked_jobs = jobs_future.result(timeout=job_timeout)
 
             print(
-                f"⏱️ Adzuna job search took "
-                f"{time.perf_counter() - adzuna_start:.2f} seconds"
+                f"⏱️ Job search pipeline finished after "
+                f"{time.perf_counter() - request_start:.2f} seconds"
             )
 
-            print(f"✅ Adzuna returned {len(adzuna_jobs)} jobs")
-
-            # ==================================================
-            # 10. RANK ADZUNA JOBS
-            # ==================================================
-
-            if adzuna_jobs:
-                print("🧠 Ranking Adzuna jobs...")
-
-                ranking_start = time.perf_counter()
-
-                ranked_jobs = rank_jobs(
-                    resume_text,
-                    adzuna_jobs,
-                )
-
-                print(
-                    f"⏱️ Adzuna job ranking took "
-                    f"{time.perf_counter() - ranking_start:.2f} seconds"
-                )
-
-                print(f"🏆 Ranked {len(ranked_jobs)} jobs")
-
-            else:
-                print("⚠️ No Adzuna jobs found")
-                ranked_jobs = []
+        except (FutureTimeoutError, TimeoutError):
+            print(
+                f"⚠️ Job search is still running after {job_timeout:g}s. "
+                "Return the score without jobs."
+            )
+            ranked_jobs = []
 
         except Exception as job_error:
-            print(f"❌ Job recommendation error: {str(job_error)}")
+            print(f"❌ Job recommendation error: {job_error}")
 
             import traceback
             traceback.print_exc()
@@ -400,11 +687,51 @@ async def analyze_resume(
             ranked_jobs = []
 
         # ==================================================
-        # 11. ADD JOBS TO RESULT
+        # 10. LLM EXPLANATION
+        # ==================================================
+
+        # A slow model must not hold the whole answer back.
+        llm_timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "18"))
+
+        try:
+            result["llm_explanation"] = llm_future.result(timeout=llm_timeout)
+            print("✅ LLM explanation generated")
+
+        except Exception as llm_error:
+            print(f"⚠️ LLM explanation skipped: {llm_error}")
+            result["llm_explanation"] = {
+                "why_fit": [],
+                "strengths": [],
+                "missing_skills": result.get("missingSkills") or [],
+                "resume_improvements": result.get("suggestions") or [],
+                "job_recommendations": [],
+                "overall_explanation": "The AI explanation was not available.",
+            }
+
+        # ==================================================
+        # 11. RAG EXPLANATION
+        # ==================================================
+
+        rag_timeout = float(os.getenv("RAG_TIMEOUT_SECONDS", "10"))
+
+        try:
+            result["rag_explanation"] = rag_future.result(timeout=rag_timeout)
+
+        except Exception as rag_error:
+            print(f"⚠️ RAG explanation skipped: {rag_error}")
+            result["rag_explanation"] = {
+                "retrieved_jobs": [],
+                "context_summary": "",
+                "recommendations": [],
+            }
+
+        pool.shutdown(wait=False)
+
+        # ==================================================
+        # 11b. ATTACH JOBS TO RESULT
         # ==================================================
 
         result["jobs"] = ranked_jobs
-
 
         # ==================================================
         # 12. FINAL LOGS
@@ -475,10 +802,13 @@ async def analyze_resume(
 
         traceback.print_exc()
 
-        return {
-            "success": False,
-            "error": f"Analysis failed: {str(e)}",
-        }
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error": f"Analysis failed: {str(e)}",
+            },
+        )
 
 
     finally:
@@ -497,7 +827,7 @@ async def analyze_resume(
 # ==================================================
 
 @app.post("/rank-jobs")
-async def rank_resume_jobs(
+def rank_resume_jobs(
     resume: UploadFile = File(...),
     jobs: str = Form(...),
 ):
@@ -590,9 +920,13 @@ async def rank_resume_jobs(
             "🧠 Calculating job rankings..."
         )
 
+        from search_queries import build_search_queries
+
+        profile = _resume_profile(resume_text)
         ranked_jobs = rank_jobs(
             resume_text,
-            jobs_data
+            jobs_data,
+            role_terms=profile.get("roles") or build_search_queries(resume_text, limit=3),
         )
 
 
@@ -646,7 +980,7 @@ async def rank_resume_jobs(
 # ==================================================
 
 @app.post("/parse")
-async def parse_resume(
+def parse_resume(
     resume: UploadFile = File(...)
 ):
 

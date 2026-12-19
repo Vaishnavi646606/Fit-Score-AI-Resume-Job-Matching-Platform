@@ -1,4 +1,5 @@
 import os
+import re
 from functools import lru_cache
 
 import numpy as np
@@ -6,6 +7,23 @@ from google import genai
 from google.genai import types
 
 _client = None
+
+# Word list for the fast, offline word-vector similarity.
+_VOCAB = [
+    "python", "java", "javascript", "typescript", "sql", "react", "node",
+    "django", "flask", "fastapi", "docker", "kubernetes", "terraform",
+    "aws", "azure", "gcp", "linux", "git", "jenkins", "ansible", "ci",
+    "machine", "learning", "deep", "pytorch", "tensorflow", "nlp", "data",
+    "engineer", "analyst", "science", "spark", "airflow", "etl", "pandas",
+    "penetration", "testing", "pentest", "vapt", "burp", "nmap", "metasploit",
+    "owasp", "vulnerability", "siem", "splunk", "soc", "incident", "response",
+    "malware", "forensics", "threat", "firewall", "compliance", "ceh", "oscp",
+    "cissp", "red", "blue", "team", "network", "security", "application",
+    "cloud", "devsecops", "iso", "27001", "risk", "audit", "web", "api",
+    "backend", "frontend", "full", "stack", "developer", "devops", "support",
+    "manager", "intern", "senior", "junior", "lead", "remote", "contract",
+]
+_INDEX = {word: index for index, word in enumerate(_VOCAB)}
 
 
 def _get_client():
@@ -33,4 +51,26 @@ def get_embedding(text: str):
 def calculate_semantic_similarity(resume_text: str, jd_text: str) -> float:
     a = get_embedding(resume_text)
     b = get_embedding(jd_text)
+    return round(float(np.dot(a, b)) * 100, 2)
+
+
+@lru_cache(maxsize=2048)
+def _local_vector(text: str):
+    """Small word vector, built on this machine, with no network call."""
+    words = set(re.findall(r"[a-z][a-z0-9+#./-]{1,}", (text or "").lower()))
+    vector = np.zeros(len(_VOCAB), dtype=float)
+    for word in words:
+        index = _INDEX.get(word)
+        if index is not None:
+            vector[index] = 1.0
+    norm = np.linalg.norm(vector)
+    return vector / norm if norm else vector
+
+
+def calculate_semantic_similarity_local(resume_text: str, jd_text: str) -> float:
+    """Word overlap similarity. Fast and offline, so job ranking stays quick."""
+    a = _local_vector(resume_text)
+    b = _local_vector(jd_text)
+    if not a.any() or not b.any():
+        return 0.0
     return round(float(np.dot(a, b)) * 100, 2)
